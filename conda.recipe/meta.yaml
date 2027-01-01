@@ -7,16 +7,16 @@ source:
 
 build:
   number: 0
-  script: {{ PYTHON }} -m pip install . --no-build-isolation --no-deps -vvv
+  script: "{{ PYTHON }} -m pip install . --no-build-isolation --no-deps -vvv"
 
 requirements:
   build:
-    - {{ compiler('cxx') }}
+    - "{{ compiler('cxx') }}"
 
   host:
     - python
     - pip
-    - setuptools >=42
+    - setuptools >=77
     - pybind11 >=2.10.0
 
   run:
@@ -35,4 +35,5 @@ test:
 
 about:
   summary: A Python interface incorporating a C++ implementation of the Whole History Rating algorithm
+  license: MIT
   license_file: LICENSE

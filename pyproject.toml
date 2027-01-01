@@ -1,8 +1,48 @@
 [build-system]
-requires = ["setuptools>=42", "pybind11>=2.10.0"]
+requires = ["setuptools>=77", "pybind11>=2.10.0"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "whr"
+dynamic = ["version"]
+description = "A Python interface incorporating a C++ implementation of the Whole History Rating algorithm proposed by Rémi Coulom. The implementation is based on the Ruby code of GoShrine."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [
+    { name = "Tianyi Hao", email = "haotianyi0@126.com" },
+    { name = "Pete Schwamb" },
+]
+keywords = ["WHR", "whole history rating", "Elo rating"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/wind23/whole_history_rating/"
+Source = "https://github.com/wind23/whole_history_rating"
+Issues = "https://github.com/wind23/whole_history_rating/issues"
+
+[tool.setuptools]
+packages = ["whr"]
 
 [tool.cibuildwheel]
 test-requires = ["pytest"]
 test-command = "python -m pytest {project}/tests"
 test-skip = "*universal2:arm64"
+skip = ["pp*"]
+
+[tool.cibuildwheel.macos]
+archs = ["auto", "universal2"]
