@@ -7,19 +7,42 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Cap concurrency so the full matrix does not starve macOS runners.
+      max-parallel: 6
       matrix:
-        platform: [ubuntu-latest, windows-latest, macos-15-intel, macos-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
-
-    runs-on: ${{ matrix.platform }}
+        platform: [ubuntu-26.04, windows-2025, macos-15-intel, macos-26]
+        # Pull requests test the oldest and newest supported Python versions;
+        # the full matrix runs on master pushes and manual dispatches.
+        python-version: ${{ github.event_name == 'pull_request' && fromJSON('["3.9", "3.15"]') || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]') }}
+        exclude:
+          # macOS arm64 hosted runners are capacity-constrained; only test the
+          # newest Python there. The Wheels workflow builds and tests wheels
+          # for every supported Python version on arm64.
+          - platform: macos-26
+            python-version: "3.9"
+          - platform: macos-26
+            python-version: "3.10"
+          - platform: macos-26
+            python-version: "3.11"
+          - platform: macos-26
+            python-version: "3.12"
+          - platform: macos-26
+            python-version: "3.13"
+          - platform: macos-26
+            python-version: "3.14"
 
     # The setup-miniconda action needs this to activate miniconda
     defaults:
@@ -27,11 +50,11 @@ jobs:
         shell: "bash -l {0}"
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup MSVC
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       - name: Temporarily rename Git's link.exe
         if: runner.os == 'Windows'
@@ -42,13 +65,13 @@ jobs:
           )
 
       - name: Get conda
-        uses: conda-incubator/setup-miniconda@v4.1.0
+        uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.1.0
         with:
           python-version: ${{ matrix.python-version }}
           channels: conda-forge
 
       - name: Prepare
-        run: conda install -n base conda-build conda-verify
+        run: conda install -y -n base conda-build
 
       - name: Build
         run: |
@@ -76,7 +99,7 @@ jobs:
           )
 
       - name: Install
-        run: conda install -c ${CONDA}/conda-bld/ whr
+        run: conda install -y -c ${CONDA}/conda-bld/ whr
 
       - name: Install test dependencies
         run: conda install -y pytest

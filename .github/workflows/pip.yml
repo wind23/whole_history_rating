@@ -7,70 +7,93 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Cap concurrency so the full matrix does not starve macOS runners.
+      max-parallel: 6
       matrix:
-        platform: [windows-latest, macos-15-intel, macos-latest, ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
-
-    runs-on: ${{ matrix.platform }}
+        platform: [windows-2025, macos-15-intel, macos-26, ubuntu-26.04]
+        # Pull requests test the oldest and newest supported Python versions;
+        # the full matrix runs on master pushes and manual dispatches.
+        python-version: ${{ github.event_name == 'pull_request' && fromJSON('["3.9", "3.15"]') || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]') }}
+        exclude:
+          # Python 3.9 is not available for Ubuntu 26.04.
+          - platform: ubuntu-26.04
+            python-version: "3.9"
+          # macOS arm64 hosted runners are capacity-constrained; only test the
+          # newest Python there. The Wheels workflow builds and tests wheels
+          # for every supported Python version on arm64.
+          - platform: macos-26
+            python-version: "3.9"
+          - platform: macos-26
+            python-version: "3.10"
+          - platform: macos-26
+            python-version: "3.11"
+          - platform: macos-26
+            python-version: "3.12"
+          - platform: macos-26
+            python-version: "3.13"
+          - platform: macos-26
+            python-version: "3.14"
+        include:
+          - platform: ubuntu-24.04
+            python-version: "3.9"
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Add requirements
-        run: python -m pip install --upgrade wheel setuptools
-
       - name: Build and install
-        run: pip install --verbose .
-
-      - name: Install test dependencies
-        run: pip install pytest
+        run: python -m pip install ".[test]"
 
       - name: Test
         run: python -m pytest tests/
 
   build-mingw64:
-    runs-on: windows-latest
+    runs-on: windows-2025
+    timeout-minutes: 30
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-python-pip
-            mingw-w64-x86_64-python-wheel
-
-      - uses: actions/checkout@v7
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python-pip
+            mingw-w64-ucrt-x86_64-python-wheel
+            mingw-w64-ucrt-x86_64-python-setuptools
 
       - name: Install pybind11
-        # This is required because --no-build-isolation disable dependences
-        # installation
-        run: pip install pybind11
+        # --no-build-isolation disables automatic installation of build
+        # requirements, so pybind11 must be installed explicitly.
+        run: python -m pip install pybind11
 
       - name: Build and install
-        # --no-build-isolation is required because the vanilla setuptool does not
-        # support Mingw64.See patches here:
+        # --no-build-isolation is required because the vanilla setuptools does not
+        # support MinGW. See patches here:
         # https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-python-setuptools
         # Without those patches build_ext fails with:
         # error: --plat-name must be one of ('win32', 'win-amd64', 'win-arm32', 'win-arm64')
-        run: pip install --no-build-isolation .
-
-      - name: Install test dependencies
-        run: pip install pytest
+        run: python -m pip install --no-build-isolation ".[test]"
 
       - name: Test
         run: python -m pytest tests/

@@ -10,16 +10,37 @@ on:
     types:
       - published
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build_sdist:
     name: Build SDist
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check version consistency
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+          import re
+
+          setup_py = pathlib.Path("setup.py").read_text(encoding="utf-8")
+          meta_yaml = pathlib.Path("conda.recipe/meta.yaml").read_text(encoding="utf-8")
+          version = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', setup_py).group(1)
+          conda_version = re.search(r'^\s*version:\s*([^\s#]+)', meta_yaml, re.MULTILINE).group(1)
+          if version != conda_version:
+              raise SystemExit(
+                  f"Version mismatch: setup.py has {version!r}, conda.recipe/meta.yaml has {conda_version!r}"
+              )
+          print(f"Package version: {version}")
+          EOF
 
       - name: Build SDist
         run: pipx run build --sdist
@@ -27,7 +48,7 @@ jobs:
       - name: Check metadata
         run: pipx run twine check dist/*
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cibw-sdist
           path: dist/*.tar.gz
@@ -35,26 +56,23 @@ jobs:
   build_wheels:
     name: Wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel, macos-latest]
+        os: [ubuntu-26.04, windows-2025, macos-15-intel, macos-26]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pypa/cibuildwheel@v4.3
-        env:
-          CIBW_ARCHS_MACOS: auto universal2
-          SYSTEM_VERSION_COMPAT: 0
-          CIBW_SKIP: pp*
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
 
       - name: Verify clean directory
         run: git diff --exit-code
         shell: bash
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cibw-wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
@@ -62,20 +80,43 @@ jobs:
   upload_all:
     name: Upload if release
     needs: [build_wheels, build_sdist]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     if: github.event_name == 'release' && github.event.action == 'published'
+    environment:
+      name: release
+      url: https://pypi.org/p/whr
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
 
-      - uses: actions/download-artifact@v8
+      - name: Verify release tag matches package version
+        run: |
+          python3 - <<'EOF'
+          import os
+          import pathlib
+          import re
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          setup_py = pathlib.Path("setup.py").read_text(encoding="utf-8")
+          version = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', setup_py).group(1)
+          if tag not in (version, f"v{version}"):
+              raise SystemExit(
+                  f"Release tag {tag!r} does not match package version {version!r}"
+              )
+          print(f"Release tag {tag} matches package version {version}")
+          EOF
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cibw-*
           path: dist
           merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          user: __token__
-          password: ${{ secrets.pypi_password }}
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
