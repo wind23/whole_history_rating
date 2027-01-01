@@ -42,7 +42,6 @@ packages = ["whr"]
 test-requires = ["pytest"]
 test-command = "python -m pytest {project}/tests"
 test-skip = "*universal2:arm64"
-skip = ["pp*"]
 
 [tool.cibuildwheel.macos]
 archs = ["auto", "universal2"]
