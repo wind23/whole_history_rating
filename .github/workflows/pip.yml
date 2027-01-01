@@ -7,19 +7,33 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Cap concurrency so the full matrix does not starve macOS runners.
+      max-parallel: 6
       matrix:
         platform: [windows-latest, macos-15-intel, macos-latest, ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
-
-    runs-on: ${{ matrix.platform }}
+        # Pull requests test the oldest and newest supported Python versions;
+        # the full matrix runs on master pushes and manual dispatches.
+        python-version: ${{ github.event_name == 'pull_request' && fromJSON('["3.9", "3.14"]') || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]') }}
+        exclude:
+          # Python 3.9 is not available for Ubuntu 26.04 (ubuntu-latest).
+          - platform: ubuntu-latest
+            python-version: "3.9"
+        include:
+          - platform: ubuntu-24.04
+            python-version: "3.9"
 
     steps:
       - uses: actions/checkout@v7
@@ -28,20 +42,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Add requirements
-        run: python -m pip install --upgrade wheel setuptools
-
       - name: Build and install
-        run: pip install --verbose .
-
-      - name: Install test dependencies
-        run: pip install pytest
+        run: python -m pip install ".[test]"
 
       - name: Test
         run: python -m pytest tests/
 
   build-mingw64:
     runs-on: windows-latest
+    timeout-minutes: 30
     defaults:
       run:
         shell: msys2 {0}
@@ -59,7 +68,7 @@ jobs:
       - name: Install pybind11
         # This is required because --no-build-isolation disable dependences
         # installation
-        run: pip install pybind11
+        run: python -m pip install pybind11
 
       - name: Build and install
         # --no-build-isolation is required because the vanilla setuptool does not
@@ -67,10 +76,7 @@ jobs:
         # https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-python-setuptools
         # Without those patches build_ext fails with:
         # error: --plat-name must be one of ('win32', 'win-amd64', 'win-arm32', 'win-arm64')
-        run: pip install --no-build-isolation .
-
-      - name: Install test dependencies
-        run: pip install pytest
+        run: python -m pip install --no-build-isolation ".[test]"
 
       - name: Test
         run: python -m pytest tests/

@@ -7,19 +7,26 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Cap concurrency so the full matrix does not starve macOS runners.
+      max-parallel: 6
       matrix:
         platform: [ubuntu-latest, windows-latest, macos-15-intel, macos-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
-
-    runs-on: ${{ matrix.platform }}
+        # Pull requests test the oldest and newest supported Python versions;
+        # the full matrix runs on master pushes and manual dispatches.
+        python-version: ${{ github.event_name == 'pull_request' && fromJSON('["3.9", "3.14"]') || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]') }}
 
     # The setup-miniconda action needs this to activate miniconda
     defaults:
@@ -48,7 +55,7 @@ jobs:
           channels: conda-forge
 
       - name: Prepare
-        run: conda install -n base conda-build conda-verify
+        run: conda install -y -n base conda-build conda-verify
 
       - name: Build
         run: |
@@ -76,7 +83,7 @@ jobs:
           )
 
       - name: Install
-        run: conda install -c ${CONDA}/conda-bld/ whr
+        run: conda install -y -c ${CONDA}/conda-bld/ whr
 
       - name: Install test dependencies
         run: conda install -y pytest
